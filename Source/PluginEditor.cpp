@@ -360,6 +360,12 @@ void Cards::menu (int i)
 }
 
 // ---------------------------------------------------------------- the grid
+static juce::String tuneWords (float t)      // "+3", "-2.5", "0"
+{
+    if (std::abs (t) < 0.05f) return "0";
+    const auto s = juce::String (t, 1); return (t > 0 ? "+" : "") + (s.endsWith (".0") ? s.dropLastCharacters (2) : s);
+}
+
 R Grid::cell (int step, int lane) const
 {
     const auto& q = p.getStyle().parts[(size_t) p.getPart()]; const float w = ((float) getWidth() - left) / (float) q.steps;
@@ -378,10 +384,15 @@ void Grid::paint (juce::Graphics& g)
         const float y = rowH() * (float) l; const bool off = p.get (id ("mute", l)) > 0.5f; const float gl = glow[(size_t) l];
         if (dropLane == l) { g.setColour (light.withAlpha (0.5f)); g.fillRect (0.0f, y, left - 4, rowH()); }
         const P c (11, y + rowH() * 0.5f); g.setColour (off ? ink : light.interpolatedWith (paper, gl)); g.fillEllipse (c.x - 6, c.y - 6, 12, 12); g.setColour (paper); g.drawEllipse (c.x - 6, c.y - 6, 12, 12, 1.3f);
-        g.setColour (paper.withAlpha (off ? 0.5f : 1.0f)); g.setFont (Fonts::of (fonts.label, 16.0f)); words (g, lanes[l].name, { 25, y, 84, rowH() }, J::centredLeft);
-        const float v = p.apvts.getParameter (id ("level", l))->getValue(); const R track (114, c.y - 2, 82, 4);
+        g.setColour (paper.withAlpha (off ? 0.5f : 1.0f)); g.setFont (Fonts::of (fonts.label, 16.0f)); words (g, lanes[l].name, { nameX, y, levelX - nameX - 6, rowH() }, J::centredLeft);
+        const float v = p.apvts.getParameter (id ("level", l))->getValue(); const R track (levelX, c.y - 2, levelW, 4);
         g.setColour (ink); g.fillRoundedRectangle (track, 2); g.setColour (off ? buff.darker (0.4f) : brass); g.fillRoundedRectangle (track.withWidth (track.getWidth() * v), 2);
         const R thumb (track.getX() + track.getWidth() * v - 4, c.y - 7, 8, 14); g.setColour (paper); g.fillRoundedRectangle (thumb, 2); g.setColour (ink); g.drawRoundedRectangle (thumb, 2, 1.3f);
+        // its tuning: a small dial that points straight up when the drum is as it was recorded
+        const float t = p.get (id ("tune", l)); const bool asRecorded = std::abs (t) < 0.05f; const P k (tuneX, c.y);
+        g.setColour (off ? buff.darker (0.4f) : asRecorded ? paper : light); g.fillEllipse (k.x - 8, k.y - 8, 16, 16); g.setColour (ink); g.drawEllipse (k.x - 8, k.y - 8, 16, 16, 1.4f);
+        g.drawLine ({ k, turned (k, t / 12.0f * sweep, 7.5f) }, 2.2f);
+        g.setColour (paper.withAlpha (off ? 0.5f : asRecorded ? 0.7f : 1.0f)); g.setFont (Fonts::of (fonts.label, 14.0f)); words (g, tuneWords (t), { k.x + 11, y, left - k.x - 14, rowH() }, J::centredLeft);
         g.setColour (ink.withAlpha (0.35f)); g.fillRect (left, y, (float) getWidth() - left, 0.8f);
     }
     for (int s = 0; s <= q.steps; ++s) { g.setColour (ink.withAlpha (s % q.group == 0 ? 0.8f : 0.22f)); g.fillRect (left + ((float) getWidth() - left) * (float) s / (float) q.steps - 0.5f, 0.0f, s % q.group == 0 ? 1.4f : 0.8f, (float) getHeight()); }
@@ -400,8 +411,9 @@ juce::String Grid::getTooltip()
 {
     const auto m = getMouseXYRelative().toFloat(); const auto n = juce::String (lanes[laneAt (m.y)].name);
     if (m.x < 24) return "Turn the " + n + " on or off";
-    if (m.x < 110) return "Click to hear the " + n + ". Drop a sound file here to use your own";
-    if (m.x < left) return n + " level: " + p.apvts.getParameter (id ("level", laneAt (m.y)))->getCurrentValueAsText() + " dB. Double click for 0";
+    if (m.x < levelX - 4) return "Click to hear the " + n + ". Drop a sound file here to use your own";
+    if (m.x < tuneFrom) return n + " level: " + p.apvts.getParameter (id ("level", laneAt (m.y)))->getCurrentValueAsText() + " dB. Double click for 0";
+    if (m.x < left) return n + " tuning: " + tuneWords (p.get (id ("tune", laneAt (m.y)))) + " semitones. Drag up or down, with Shift for fine steps. Double click for 0";
     return "Click to add or remove a hit, or drag across several. Right click: louder, softer";
 }
 
@@ -409,8 +421,8 @@ void Grid::mouseDown (const juce::MouseEvent& e)
 {
     const int l = laneAt (e.position.y); const float x = e.position.x;
     if (x < 24) { p.set (id ("mute", l), p.get (id ("mute", l)) > 0.5f ? 0.0f : 1.0f); repaint(); return; }
-    if (x < 110) { p.tap (l, 100); return; }
-    if (x < left) { sliding = l; p.apvts.getParameter (id ("level", l))->beginChangeGesture(); mouseDrag (e); return; }
+    if (x < levelX - 4) { p.tap (l, 100); return; }
+    if (x < left) { sliding = l; tuning = x >= tuneFrom; heldFrom = p.get (id ("tune", l)); held()->beginChangeGesture(); if (! tuning) mouseDrag (e); return; }
     const auto& q = p.getStyle().parts[(size_t) p.getPart()]; const int s = stepAt (x) + bar * q.steps, i = q.find (s, l);
     if (e.mods.isPopupMenu()) { const int v = i < 0 ? 0 : q.hits[(size_t) i].vel, to = v == 0 ? 88 : v < 50 ? 60 : v < 75 ? 88 : v < 100 ? 112 : 34; p.cycleHit (s, l, to); p.tap (l, to); return; }
     paintVel = i >= 0 ? 0 : 100; painting = true; lastStep = s; lastLane = l; p.cycleHit (s, l, paintVel); if (paintVel > 0 && p.mode.load() == 0) p.tap (l, paintVel);
@@ -418,13 +430,25 @@ void Grid::mouseDown (const juce::MouseEvent& e)
 
 void Grid::mouseDrag (const juce::MouseEvent& e)
 {
-    if (sliding >= 0) { p.apvts.getParameter (id ("level", sliding))->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, (e.position.x - 114) / 82)); repaint(); return; }
+    if (sliding >= 0 && tuning)
+    {
+        const float moved = (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()), grain = e.mods.isShiftDown() ? 0.1f : 0.5f;
+        if (e.mouseWasDraggedSinceMouseDown()) held()->setValueNotifyingHost (held()->convertTo0to1 (juce::jlimit (-12.0f, 12.0f, std::round ((heldFrom + moved * (e.mods.isShiftDown() ? 0.02f : 0.12f)) / grain) * grain)));
+        repaint(); return;
+    }
+    if (sliding >= 0) { held()->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, (e.position.x - levelX) / levelW)); repaint(); return; }
     if (! painting || e.position.x < left) return;
     const auto& q = p.getStyle().parts[(size_t) p.getPart()]; const int s = stepAt (e.position.x) + bar * q.steps;
     if (s != lastStep) { lastStep = s; if ((q.find (s, lastLane) >= 0) != (paintVel > 0)) p.cycleHit (s, lastLane, paintVel); }
 }
 
-void Grid::mouseDoubleClick (const juce::MouseEvent& e) { if (e.position.x >= 110 && e.position.x < left) { p.set (id ("level", laneAt (e.position.y)), 0); repaint(); } }
+void Grid::mouseUp (const juce::MouseEvent&)
+{
+    if (sliding >= 0) { held()->endChangeGesture(); if (tuning && p.mode.load() == 0) p.tap (sliding, 100); }      // hear what the tuning did
+    sliding = -1; painting = false;
+}
+
+void Grid::mouseDoubleClick (const juce::MouseEvent&) { if (sliding >= 0) { held()->setValueNotifyingHost (held()->convertTo0to1 (0)); repaint(); } }
 
 void Grid::tick()
 {
@@ -435,7 +459,7 @@ void Grid::tick()
         if (follow && ! painting && s / q.steps != bar) { bar = s / q.steps; repaint(); }
         if (s / q.steps == bar) now = s % q.steps;
     }
-    float sum = 0; for (int l = 0; l < numLanes; ++l) sum += p.get (id ("level", l)) + 100 * p.get (id ("mute", l)) * (float) (l + 1);
+    float sum = 0; for (int l = 0; l < numLanes; ++l) sum += (p.get (id ("level", l)) + 53.7f * p.get (id ("tune", l))) * (1.0f + 0.013f * (float) l) + 100 * p.get (id ("mute", l)) * (float) (l + 1);
     if (now != playStep || std::abs (sum - seen) > 0.01f) { playStep = now; seen = sum; repaint(); }
 }
 
@@ -532,7 +556,7 @@ ContraptionEditor::ContraptionEditor (ContraptionProcessor& p)
                      K { "swing", "Swing", "Leans the notes between the beats back, up to a full shuffle. Styles written as a shuffle swing already" },
                      K { "feel", "Feel", "0 plays like a machine. Turn it up and every hit is a little early or late, louder or softer, like a person" },
                      K { "energy", "Energy", "How hard the drummer plays" },
-                     K { "tune", "Tune", "Tunes the whole kit up or down, in semitones" },
+                     K { "tune", "Tune", "Tunes the whole kit up or down, in semitones. Each drum has its own dial beside the grid" },
                      K { "damp", "Damp", "Stops the drums from ringing, like a cloth on the heads" },
                      K { "output", "Volume", "How loud The Contraption is" } })
     {
@@ -709,6 +733,7 @@ void ContraptionEditor::paintBack (juce::Graphics& g)
     g.setColour (ink); g.fillRoundedRectangle (panel.translated (3, 4), 9); g.setColour (wine); g.fillRoundedRectangle (panel, 9);
     g.setColour (wineDark.withAlpha (0.55f)); for (int i = 0; i < 160; ++i) { const float x = panel.getX() + 6 + grain.nextFloat() * (panel.getWidth() - 100), y = panel.getY() + 6 + grain.nextFloat() * (panel.getHeight() - 12); cutLine (g, { x, y }, { x + 20 + grain.nextFloat() * 70, y }, 1.6f); }
     g.setColour (ink); g.drawRoundedRectangle (panel, 9, 3); g.setColour (paper.withAlpha (0.55f)); g.drawRoundedRectangle (panel.reduced (5), 6, 1);
+    g.setColour (paper.withAlpha (0.85f)); g.setFont (Fonts::of (fonts.label, 14.0f)); g.drawText ("Level", 132, 313, 54, 18, J::centred, false); g.drawText ("Tune", 192, 313, 40, 18, J::centredLeft, false);      // over the columns beside the grid
 
     // the stage: a painted backdrop, footlights and a curtain
     const auto s = stage.getBounds().toFloat(); juce::Path frame; frame.addRoundedRectangle (s, 6);
@@ -743,7 +768,7 @@ void ContraptionEditor::resized()
     stage.setBounds (22, 64, 380, 236);
     sounds.setBounds (414, 64, 338, 48); patterns.setBounds (760, 64, 338, 48);
     cards.setBounds (410, 118, 692, 186);
-    gridTitle.setBounds (18, 308, 440, 24);
+    gridTitle.setBounds (22 + (int) Grid::left - 5, 308, 300, 24);
     earlier.setBounds (560, 308, 28, 23); barWords.setBounds (590, 308, 90, 23); later.setBounds (682, 308, 28, 23); follow.setBounds (716, 308, 66, 23); clear.setBounds (784, 308, 54, 23);
     grid.setBounds (22, 335, 816, 264);
     for (int i = 0; i < (int) knobs.size(); ++i) knobs[(size_t) i]->setBounds (850 + (i % 3) * 84, 316 + (i / 3) * 97, 84, 92);

@@ -22,6 +22,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ContraptionProcessor::create
         const juce::String n (d.name), c = juce::String::charToString ((juce::juce_wchar) d.code);
         l.add (std::make_unique<APF> (juce::ParameterID { "level_" + c, 1 }, n + " Level", juce::NormalisableRange<float> (-40, 6, 0.1f, 2.0f), 0.0f));
         l.add (std::make_unique<APB> (juce::ParameterID { "mute_" + c, 1 }, n + " Mute", false));
+        l.add (std::make_unique<APF> (juce::ParameterID { "tune_" + c, 1 }, n + " Tune", juce::NormalisableRange<float> (-12, 12, 0.1f), 0.0f));
     }
     return l;
 }
@@ -32,7 +33,7 @@ ContraptionProcessor::ContraptionProcessor()
     for (int i = 0; i < numLanes; ++i)
     {
         const auto c = juce::String::charToString ((juce::juce_wchar) lanes[i].code);
-        level[(size_t) i] = apvts.getRawParameterValue ("level_" + c); mute[(size_t) i] = apvts.getRawParameterValue ("mute_" + c);
+        level[(size_t) i] = apvts.getRawParameterValue ("level_" + c); mute[(size_t) i] = apvts.getRawParameterValue ("mute_" + c); pitch[(size_t) i] = apvts.getRawParameterValue ("tune_" + c);
     }
     tune = apvts.getRawParameterValue ("tune"); damp = apvts.getRawParameterValue ("damp"); output = apvts.getRawParameterValue ("output");
     for (auto* id : { "tempo", "swing", "feel", "energy" }) apvts.addParameterListener (id, this);
@@ -286,7 +287,7 @@ void ContraptionProcessor::strike (int lane, int vel, int offset)
     flash[(size_t) lane].store (vel);
     if (mute[(size_t) lane]->load() > 0.5f) return;
     const float db = level[(size_t) lane]->load();
-    voices.hit (*kit, lane, vel, db <= -39.9f ? 0.0f : juce::Decibels::decibelsToGain (db), tune->load(), offset);
+    voices.hit (*kit, lane, vel, db <= -39.9f ? 0.0f : juce::Decibels::decibelsToGain (db), tune->load() + pitch[(size_t) lane]->load(), offset);
 }
 
 void ContraptionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

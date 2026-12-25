@@ -96,7 +96,7 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override { if (sliding >= 0) end (sliding); sliding = -1; painting = false; }
+    void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     juce::String getTooltip() override;
     void tick();
@@ -105,12 +105,13 @@ public:
     juce::Rectangle<float> cell (int step, int lane) const;
     int bar = 0, playStep = -1, dropLane = -1; bool follow = true;
     std::array<float, numLanes> glow {};
-    static constexpr float left = 212;
+    static constexpr float left = 236;       // lamp, name, level, tuning, and then the steps
 private:
     juce::String id (const char* what, int lane) const { return juce::String (what) + "_" + juce::String::charToString ((juce::juce_wchar) lanes[lane].code); }
-    void end (int lane) { p.apvts.getParameter (id ("level", lane))->endChangeGesture(); }
+    static constexpr float nameX = 25, levelX = 110, levelW = 54, tuneFrom = 172, tuneX = 184;
+    juce::RangedAudioParameter* held() const { return p.apvts.getParameter (id (tuning ? "tune" : "level", sliding)); }
     int stepAt (float x) const;
-    ContraptionProcessor& p; const Fonts& fonts; int sliding = -1, lastStep = -1, lastLane = -1, paintVel = 0; bool painting = false; float seen = 0;
+    ContraptionProcessor& p; const Fonts& fonts; int sliding = -1, lastStep = -1, lastLane = -1, paintVel = 0; bool painting = false, tuning = false; float seen = 0, heldFrom = 0;
 };
 
 class SongStrip final : public DragSource

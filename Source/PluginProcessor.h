@@ -103,7 +103,7 @@ private:
     std::array<std::atomic<int>, tc::numLanes> taps {};
     double rate = 48000, beat = 0, seqBpm = 0; bool hostWasRunning = false; int sinceDaw = 1 << 30;
     juce::SmoothedValue<float> volume;
-    std::array<std::atomic<float>*, tc::numLanes> level {}, mute {};
+    std::array<std::atomic<float>*, tc::numLanes> level {}, mute {}, pitch {};
     std::atomic<float> *tune {}, *damp {}, *output {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ContraptionProcessor)
