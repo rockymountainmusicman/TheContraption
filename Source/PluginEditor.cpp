@@ -173,13 +173,13 @@ Stage::Stage (ContraptionProcessor& pr, const Fonts& f) : p (pr), fonts (f) { se
 
 int Stage::laneAt (P m)
 {
-    auto near = [m] (P c, float w, float h) { return std::pow ((m.x - c.x) / w, 2.0f) + std::pow ((m.y - c.y) / h, 2.0f) < 1.0f; };
-    if (near (hatAt, 36, 14)) return closedHat;
-    if (near ({ 38, 216 }, 24, 14)) return pedalHat;
-    if (near (crashAt, 46, 14)) return crash;
-    if (near (rideAt, 52, 14)) return ride;
-    if (near (bellAt, 15, 15)) return cowbell;
-    if (near (shakerAt, 20, 18)) return shaker;
+    auto within = [m] (P c, float w, float h) { return std::pow ((m.x - c.x) / w, 2.0f) + std::pow ((m.y - c.y) / h, 2.0f) < 1.0f; };
+    if (within (hatAt, 36, 14)) return closedHat;
+    if (within ({ 38, 216 }, 24, 14)) return pedalHat;
+    if (within (crashAt, 46, 14)) return crash;
+    if (within (rideAt, 52, 14)) return ride;
+    if (within (bellAt, 15, 15)) return cowbell;
+    if (within (shakerAt, 20, 18)) return shaker;
     if (highAt.expanded (2, 8).contains (m)) return highTom;
     if (R (52, 108, 82, 14).contains (m)) return sideStick;
     if (snareAt.expanded (2, 8).contains (m)) return snare;
