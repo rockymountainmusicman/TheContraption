@@ -101,9 +101,10 @@ int main (int argc, char** argv)
     if (dir != juce::File())
     {
         juce::AudioBuffer<float> clip (2, 0); float loud = 0;
+        const int kitFor[] = { 1, 0, 0, 0, 0, 0, 0, 0, 3, 1, 1, 0, 0, 0, 4, 2 }; // the kit that suits each style
         for (int i = 0; i < numStyles; ++i)
         {
-            CP p; p.loadStyle (i); p.loadKit (CP::builtInKits()[(const int[]) { 1, 0, 0, 0, 0, 0, 0, 0, 3, 1, 1, 0, 0, 0, 4, 2 }[i]]); ready (p); p.startPlaying (CP::playSong);
+            CP p; p.loadStyle (i); p.loadKit (CP::builtInKits()[kitFor[i]]); ready (p); p.startPlaying (CP::playSong);
             const auto a = run (p, 24); save (a, dir.getChildFile (juce::String (i + 1) + " " + p.getStyle().name + ".wav")); const float m = a.getMagnitude (0, a.getNumSamples()); loud = juce::jmax (loud, m);
             std::printf ("%-16s peak %.1f dB, rms %.1f dB\n", p.getStyle().name.toRawUTF8(), db (m), db (a.getRMSLevel (0, 0, a.getNumSamples()))); CHECK (m < 0.995f, "no clipping");
         }
