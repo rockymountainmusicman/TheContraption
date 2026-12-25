@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TheContraption VERSION 0.3.0 LANGUAGES C CXX)
+project(TheContraption VERSION 0.3.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,10 @@ target_compile_definitions(TheContraption PUBLIC
 if(WIN32)
     target_compile_definitions(TheContraption PUBLIC JUCE_ASIO=1)
 endif()
+
+# the standalone program's own window: maximize button, and a corner grip that stops at the edges of the screen
+target_sources(TheContraption_Standalone PRIVATE Source/StandaloneApp.cpp)
+target_compile_definitions(TheContraption_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 target_link_libraries(TheContraption
     PRIVATE
