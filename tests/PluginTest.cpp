@@ -1,0 +1,119 @@
+// Checks the patterns, the MIDI files, the kits, playing with a DAW and sessions, and draws the panel to PNG.   PluginTest <folder>, or no folder to skip the drawing
+#include "PluginEditor.h"
+#include <cstdio>
+#include <set>
+
+using namespace tc;
+using CP = ContraptionProcessor;
+static int fails = 0;
+#define CHECK(c, m) do { if (! (c)) { std::printf ("FAIL: %s\n", juce::String (m).toRawUTF8()); ++fails; } } while (0)
+
+struct Host : juce::AudioPlayHead      // a DAW's transport
+{
+    double ppq = 0, bpm = 100; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (bpm); i.setPpqPosition (ppq); i.setIsPlaying (playing); return i; }
+};
+
+static juce::AudioBuffer<float> run (CP& p, double seconds, Host* host = nullptr, const juce::MidiMessageSequence* notes = nullptr, double bpm = 0, int block = 441)
+{
+    juce::AudioBuffer<float> all (2, (int) (seconds * 44100) / block * block), b (2, block); int next = 0;
+    for (int at = 0; at < all.getNumSamples(); at += block)
+    {
+        juce::MidiBuffer midi;
+        while (notes != nullptr && next < notes->getNumEvents()) { const auto& m = notes->getEventPointer (next)->message; const int s = (int) (m.getTimeStamp() / 960 * 60 / bpm * 44100); if (s >= at + block) break; if (m.isNoteOn()) midi.addEvent (m, s - at); ++next; }
+        p.processBlock (b, midi); for (int c = 0; c < 2; ++c) all.copyFrom (c, at, b, c, 0, block);
+        if (host != nullptr && host->playing) host->ppq += block / 44100.0 * host->bpm / 60;
+    }
+    return all;
+}
+static void ready (CP& p) { p.setPlayConfigDetails (0, 2, 44100, 512); p.prepareToPlay (44100, 512); }
+static float db (float x) { return juce::Decibels::gainToDecibels (x); }
+static void save (const juce::AudioBuffer<float>& a, const juce::File& f)
+{
+    f.deleteFile(); std::unique_ptr<juce::OutputStream> o = std::make_unique<juce::FileOutputStream> (f); juce::WavAudioFormat w;
+    if (auto r = w.createWriterFor (o, juce::AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (2).withBitsPerSample (16))) r->writeFromAudioSampleBuffer (a, 0, a.getNumSamples());
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const auto dir = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]) : juce::File(); if (argc > 1) dir.createDirectory();
+    const auto tmp = juce::File::createTempFile ("contraption"); tmp.createDirectory();
+
+    std::set<juce::String> bars; int written = 0;
+    for (int i = 0; i < numStyles; ++i)
+    {
+        bool good = true; const auto s = makeStyle (i, &good); CHECK (good, s.name + " is written correctly"); CHECK (s.parts.size() == 7, s.name + " has seven parts");
+        for (auto& p : s.parts)
+        {
+            std::set<std::pair<int, int>> seen; for (auto& h : p.hits) CHECK (seen.insert ({ h.step, h.lane }).second, s.name + " " + p.name + " has a drum twice at once");
+            bars.insert (p.toString()); ++written;
+            Part q; CHECK (Part::fromString (p.toString(), q) && q.toString() == p.toString(), "a part survives as text");
+            // out to a MIDI file and in again, without feel: the same pattern
+            std::vector<Note> n; Playing k; k.feel = 0; k.bpm = s.bpm; play (p, 0, p.bars, 0, 0, k, n); const auto f = tmp.getChildFile (p.name + ".mid");
+            double bpm = 0; CHECK (writeMidi (f, p.name, n, p.length(), p.beats, p.group == 6, s.bpm) && readMidi (f, q, &bpm), "MIDI file");
+            CHECK (std::abs (bpm - s.bpm) < 0.01, "the tempo is in the file"); CHECK (q.bars == p.bars && juce::approximatelyEqual (q.beats, p.beats), s.name + " " + p.name + ": bars");
+            CHECK (q.steps == p.steps, s.name + " " + p.name + ": grid");
+            auto a = p.hits, b = q.hits; auto by = [] (const Hit& x, const Hit& y) { return std::pair (x.step, x.lane) < std::pair (y.step, y.lane); }; std::sort (a.begin(), a.end(), by); std::sort (b.begin(), b.end(), by);
+            CHECK (a.size() == b.size() && std::equal (a.begin(), a.end(), b.begin(), [] (const Hit& x, const Hit& y) { return x.step == y.step && x.lane == y.lane && std::abs (x.vel - y.vel) <= 1; }), s.name + " " + p.name + " comes back the same");
+        }
+    }
+    std::printf ("%d parts, %d of them different\n", written, (int) bars.size());
+
+    {   // everything built in, copied to a folder, and read back as if it were the user's own
+        const auto t0 = juce::Time::getMillisecondCounterHiRes(); const auto where = tmp.getChildFile ("home"); CHECK (CP::fillFolders (where), "the folders are filled");
+        std::printf ("Folders filled in %.0f ms: %d MIDI files, %d sounds, %.1f MB\n", juce::Time::getMillisecondCounterHiRes() - t0, where.findChildFiles (2, true, "*.mid").size(), where.findChildFiles (2, true, "*.wav").size(), [&] { double b = 0; for (auto& f : where.findChildFiles (2, true)) b += (double) f.getSize(); return b / 1e6; }());
+        CHECK (where.findChildFiles (2, true, "*.mid").size() == numStyles * 7, "all the MIDI files are there");
+        CP p; CHECK (p.loadStyle (where.getChildFile ("MIDI Patterns/Blues Shuffle")), "a folder of MIDI files loads"); CHECK (p.getStyle().parts.size() == 7 && p.getStyle().parts[1].group == 3 && std::abs (p.get ("tempo") - 118) < 0.5f, "as a shuffle, at its tempo");
+        KitLoader l; const auto k = l.folder (where.getChildFile ("Sounds/The Studio")); const auto b = l.builtIn ("The Studio");
+        for (size_t i = 0; i < numLanes; ++i) { CHECK (k->drums[i].size() == b->drums[i].size() && ! b->drums[i].empty(), juce::String (lanes[i].name) + " from a folder"); }
+        CHECK (! p.loadStyle (where.getChildFile ("Sounds")), "a folder without MIDI files is refused");
+        for (auto& [n, w] : { std::pair<const char*, int> { "BD_01", kick }, { "My Snare", snare }, { "hh_open", openHat }, { "Hi-Hat closed", closedHat }, { "Floor Tom", lowTom }, { "Rack tom 1", highTom }, { "rimshot", sideStick }, { "Crash 16", crash }, { "vocal", -1 } }) CHECK (laneForName (n) == w, juce::String ("the name ") + n);
+    }
+    for (auto& kit : CP::builtInKits())      // how loud each drum is, hit hard
+    {
+        CP p; p.loadKit (kit); ready (p); juce::String line = kit.paddedRight (' ', 14);
+        for (int l = 0; l < numLanes; ++l) { p.tap (l, 120); const auto a = run (p, 1.0); const float m = a.getMagnitude (0, a.getNumSamples()); CHECK (m > 0.01f && m < 0.95f, kit + " " + lanes[l].name); line << juce::String (db (m), 1).paddedLeft (' ', 7); run (p, 4.5); }
+        std::printf ("%s\n", line.toRawUTF8());
+    }
+    {   // what you hear is what you drag: the song played inside, and its MIDI file played back by a DAW, sound the same
+        CP a, b; a.loadStyle (9); b.loadStyle (0); ready (a); ready (b);
+        const auto f = a.writeSong (tmp); juce::MidiFile m; juce::FileInputStream in (f); CHECK (m.readFrom (in), "the song file reads"); double len = m.getLastTimestamp() / 960;
+        a.startPlaying (CP::playSong); const auto x = run (a, 20), y = run (b, 20, nullptr, m.getTrack (0), 98);
+        double xy = 0, xx = 0, yy = 0; for (int i = 0; i + 441 <= x.getNumSamples(); i += 441) { const double u = x.getRMSLevel (0, i, 441), v = y.getRMSLevel (0, i, 441); xy += u * v; xx += u * u; yy += v * v; }
+        std::printf ("Song: %.0f beats. Inside against its MIDI file: %.4f alike\n", len, xy / std::sqrt (xx * yy)); CHECK (xy / std::sqrt (xx * yy) > 0.995, "heard and dragged are the same");
+    }
+    {   // with a DAW: locked to its bars, silent when it stops, and out of the way when the track plays the notes
+        CP p; ready (p); Host h; p.setPlayHead (&h); h.ppq = 8; h.bpm = 100; p.loadStyle (0); p.set ("feel", 0); p.choosePart (4);
+        p.startPlaying (CP::playPart); run (p, 1.0, &h); CHECK (std::abs (p.position.load() - std::fmod (h.ppq, 4.0)) < 0.05, "follows the DAW's bars");
+        CHECK (std::abs (p.tempo() - 100) < 0.01, "takes the DAW's tempo");
+        juce::MidiMessageSequence s; s.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), 0); run (p, 0.1, &h, &s, 100); CHECK (p.mode.load() == CP::stopped && p.fromDaw.load(), "steps aside for the DAW's own notes");
+        p.startPlaying (CP::playPart); h.playing = false; run (p, 0.1, &h); CHECK (p.mode.load() == CP::playPart || p.mode.load() == CP::stopped, "stop"); p.stopPlaying(); run (p, 6, &h);
+        CHECK (run (p, 0.5, &h).getMagnitude (0, 20000) < 1e-5f, "silence afterwards"); p.setPlayHead (nullptr);
+    }
+    {   // sessions
+        CP a; a.loadStyle (12); a.choosePart (2); a.cycleHit (5, cowbell, 77); a.song = { { 1, 4 }, { 4, 1 }, { 2, 2 } }; a.songChanged(); a.set ("level_S", -9); a.set ("mute_H", 1); a.set ("tempo", 77); a.loadKit ("The Wireless");
+        juce::MemoryBlock s; a.getStateInformation (s); CP b; b.setStateInformation (s.getData(), (int) s.getSize());
+        CHECK (b.getStyle().name == "Folk Ballad" && b.getPart() == 2 && b.kitName() == "The Wireless" && std::abs (b.get ("tempo") - 77) < 0.1f && std::abs (b.get ("level_S") + 9) < 0.1f && b.get ("mute_H") > 0.5f, "a session comes back");
+        CHECK (b.song.size() == 3 && b.song[0].times == 4 && b.getStyle().parts[2].find (5, cowbell) >= 0, "with its song and its own notes"); juce::MemoryBlock t; b.getStateInformation (t); CHECK (s == t, "exactly");
+        b.setStateInformation ("nonsense", 8); a.removePart (1); CHECK (a.song.size() == 2 && a.song[0].part == 3, "removing a part takes it out of the song"); a.clearPart();
+    }
+    if (dir != juce::File())
+    {
+        juce::AudioBuffer<float> clip (2, 0); float loud = 0;
+        for (int i = 0; i < numStyles; ++i)
+        {
+            CP p; p.loadStyle (i); p.loadKit (CP::builtInKits()[(const int[]) { 1, 0, 0, 0, 0, 0, 0, 0, 3, 1, 1, 0, 0, 0, 4, 2 }[i]]); ready (p); p.startPlaying (CP::playSong);
+            const auto a = run (p, 24); save (a, dir.getChildFile (juce::String (i + 1) + " " + p.getStyle().name + ".wav")); const float m = a.getMagnitude (0, a.getNumSamples()); loud = juce::jmax (loud, m);
+            std::printf ("%-16s peak %.1f dB, rms %.1f dB\n", p.getStyle().name.toRawUTF8(), db (m), db (a.getRMSLevel (0, 0, a.getNumSamples()))); CHECK (m < 0.995f, "no clipping");
+        }
+        CP p; ready (p); std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); ed->setSize (1120, 720);
+        auto shot = [&] (const char* name, float scale, int wait = 300) { juce::MessageManager::getInstance()->runDispatchLoopUntil (wait); auto f = dir.getChildFile (juce::String (name) + ".png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, scale), o); };
+        shot ("rock", 1.5f); p.loadStyle (2); p.loadKit ("The Barn"); p.startPlaying (CP::playPart); run (p, 1.53); shot ("shuffle-playing", 1.5f, 80);
+        p.startPlaying (CP::playSong); run (p, 19); shot ("song-playing", 1.0f, 80); p.loadStyle (12); p.stopPlaying(); shot ("ballad", 1.0f);
+        ed->setSize (728, 468); shot ("small", 1.0f);
+    }
+    tmp.deleteRecursively();
+    std::printf (fails ? "%d FAILURES\n" : "All tests passed\n", fails);
+    return fails ? 1 : 0;
+}
