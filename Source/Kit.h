@@ -84,6 +84,8 @@ public:
     void prepare (double sampleRate) { rate = sampleRate; stop(); }
     void stop() { for (auto& v : voices) v.s = nullptr; }
 
+    void hush (int lane) { for (auto& v : voices) if (v.s != nullptr && v.lane == lane) v.stopAt (0, rate, 0.02); }      // muted while it rings
+
     // damp: 0 lets the drums ring, 1 stops them short. tune: semitones
     void hit (const Kit& kit, int lane, int vel, float gain, float tune, int offset)
     {

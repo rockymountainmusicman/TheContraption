@@ -105,10 +105,11 @@ public:
     juce::Rectangle<float> cell (int step, int lane) const;
     int bar = 0, playStep = -1, dropLane = -1; bool follow = true;
     std::array<float, numLanes> glow {};
-    static constexpr float left = 236;       // lamp, name, level, tuning, and then the steps
+    static constexpr float left = 236;       // lamp, name, solo, mute, level, tuning, and then the steps
 private:
     juce::String id (const char* what, int lane) const { return juce::String (what) + "_" + juce::String::charToString ((juce::juce_wchar) lanes[lane].code); }
-    static constexpr float nameX = 25, levelX = 110, levelW = 54, tuneFrom = 172, tuneX = 184;
+    static constexpr float nameX = 25, soloX = 82, muteX = 99, levelX = 122, levelW = 48, tuneFrom = 178, tuneX = 189;
+    int buttonAt (float x) const { return x >= soloX - 1 && x < soloX + 16 ? 1 : x >= muteX - 1 && x < muteX + 17 ? 2 : 0; }      // 1 solo, 2 mute
     juce::RangedAudioParameter* held() const { return p.apvts.getParameter (id (tuning ? "tune" : "level", sliding)); }
     int stepAt (float x) const;
     ContraptionProcessor& p; const Fonts& fonts; int sliding = -1, lastStep = -1, lastLane = -1, paintVel = 0; bool painting = false, tuning = false; float seen = 0, heldFrom = 0;

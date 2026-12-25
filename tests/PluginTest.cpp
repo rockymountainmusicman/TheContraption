@@ -102,10 +102,24 @@ int main (int argc, char** argv)
         std::printf ("Bass drum %.1f Hz, an octave up %.1f, a fourth down %.1f\n", as, up, down);
         CHECK (as > 20 && up / as > 1.8 && up / as < 2.2 && down / as > 0.68 && down / as < 0.82, "a drum's own tuning"); CHECK (std::abs (both - up) < 0.5, "adds to the kit's"); CHECK (std::abs (other - as) < 0.01, "and leaves the other drums alone");
     }
+    {   // solo and mute
+        CP p; ready (p); auto loud = [&] (int lane) { p.tap (lane, 110); const float m = run (p, 0.3).getMagnitude (0, 13000); p.stopPlaying(); run (p, 5); return m > 0.01f; };
+        CHECK (loud (kick) && loud (snare), "all on at first"); p.set ("mute_K", 1); CHECK (! loud (kick) && loud (snare), "mute"); p.set ("mute_K", 0);
+        p.set ("solo_S", 1); CHECK (! loud (kick) && loud (snare) && ! loud (ride), "solo"); p.set ("solo_K", 1); CHECK (loud (kick) && loud (snare) && ! loud (ride), "two soloed"); p.set ("mute_S", 1); CHECK (loud (kick) && ! loud (snare), "a muted drum stays quiet when it is soloed");
+        p.set ("mute_S", 0); p.set ("solo_S", 0); p.set ("solo_K", 0); CHECK (loud (kick) && loud (snare) && loud (ride), "and all back");
+        {   // a bounce of the DAW's track with the kick soloed is the kick's own notes and nothing else, to the last sample
+            juce::MidiMessageSequence all, kicks;
+            for (int i = 0; i < 16; ++i) for (int note : { 36, 38, 42 }) if (note == 42 || (i % 4 == (note == 36 ? 0 : 2))) { const auto m = juce::MidiMessage::noteOn (10, note, (juce::uint8) (70 + i * 3)); all.addEvent (m, i * 480); if (note == 36) kicks.addEvent (m, i * 480); }
+            CP a, b; for (auto* c : { &a, &b }) { c->setNonRealtime (true); ready (*c); } a.set ("solo_K", 1); const auto x = run (a, 6, nullptr, &all, 100), y = run (b, 6, nullptr, &kicks, 100);
+            float most = 0; for (int i = 0; i < x.getNumSamples(); ++i) most = juce::jmax (most, std::abs (x.getSample (0, i) - y.getSample (0, i)), std::abs (x.getSample (1, i) - y.getSample (1, i)));
+            CHECK (x.getMagnitude (0, x.getNumSamples()) > 0.05f && most < 1e-6f, "a soloed kick bounces alone");
+        }
+        p.tap (crash, 120); run (p, 0.3); p.set ("solo_K", 1); run (p, 0.05); CHECK (run (p, 0.3).getMagnitude (0, 13000) < 1e-5f, "a ringing cymbal stops when another drum is soloed");
+    }
     {   // sessions
-        CP a; a.loadStyle (12); a.choosePart (2); a.cycleHit (5, cowbell, 77); a.song = { { 1, 4 }, { 4, 1 }, { 2, 2 } }; a.songChanged(); a.set ("level_S", -9); a.set ("tune_T", -3.5f); a.set ("mute_H", 1); a.set ("tempo", 77); a.loadKit ("The Wireless");
+        CP a; a.loadStyle (12); a.choosePart (2); a.cycleHit (5, cowbell, 77); a.song = { { 1, 4 }, { 4, 1 }, { 2, 2 } }; a.songChanged(); a.set ("level_S", -9); a.set ("tune_T", -3.5f); a.set ("solo_K", 1); a.set ("mute_H", 1); a.set ("tempo", 77); a.loadKit ("The Wireless");
         juce::MemoryBlock s; a.getStateInformation (s); CP b; b.setStateInformation (s.getData(), (int) s.getSize());
-        CHECK (b.getStyle().name == "Folk Ballad" && b.getPart() == 2 && b.kitName() == "The Wireless" && std::abs (b.get ("tempo") - 77) < 0.1f && std::abs (b.get ("level_S") + 9) < 0.1f && b.get ("mute_H") > 0.5f && std::abs (b.get ("tune_T") + 3.5f) < 0.05f, "a session comes back");
+        CHECK (b.getStyle().name == "Folk Ballad" && b.getPart() == 2 && b.kitName() == "The Wireless" && std::abs (b.get ("tempo") - 77) < 0.1f && std::abs (b.get ("level_S") + 9) < 0.1f && b.get ("mute_H") > 0.5f && b.get ("solo_K") > 0.5f && b.get ("solo_S") < 0.5f && std::abs (b.get ("tune_T") + 3.5f) < 0.05f, "a session comes back");
         CHECK (b.song.size() == 3 && b.song[0].times == 4 && b.getStyle().parts[2].find (5, cowbell) >= 0, "with its song and its own notes"); juce::MemoryBlock t; b.getStateInformation (t); CHECK (s == t, "exactly");
         b.setStateInformation ("nonsense", 8); a.removePart (1); CHECK (a.song.size() == 2 && a.song[0].part == 3, "removing a part takes it out of the song"); a.clearPart();
     }
@@ -123,14 +137,16 @@ int main (int argc, char** argv)
         {   // the dials beside the grid, turned with the mouse
             Grid* grid = nullptr; std::function<void (juce::Component&)> look = [&] (juce::Component& c) { if (auto* it = dynamic_cast<Grid*> (&c)) grid = it; for (auto* k : c.getChildren()) look (*k); }; look (*ed); CHECK (grid != nullptr, "the grid is there");
             auto at = [&] (float x, float y, juce::Point<float> from, bool moved) { return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), { x, y }, juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, grid, grid, juce::Time(), from, juce::Time(), moved ? 1 : 2, moved); };
-            const juce::Point<float> k (184, grid->rowH() * ((float) snare + 0.5f)); auto turn = [&] (float dy) { grid->mouseDown (at (k.x, k.y, k, false)); if (dy != 0) grid->mouseDrag (at (k.x, k.y - dy, k, true)); grid->mouseUp (at (k.x, k.y - dy, k, dy != 0)); };
+            const juce::Point<float> k (189, grid->rowH() * ((float) snare + 0.5f)); auto turn = [&] (float dy) { grid->mouseDown (at (k.x, k.y, k, false)); if (dy != 0) grid->mouseDrag (at (k.x, k.y - dy, k, true)); grid->mouseUp (at (k.x, k.y - dy, k, dy != 0)); };
             turn (0); CHECK (std::abs (p.get ("tune_S")) < 0.01f, "a click leaves the tuning alone"); turn (50); CHECK (std::abs (p.get ("tune_S") - 6) < 0.06f, "dragging up tunes up"); turn (-25); CHECK (std::abs (p.get ("tune_S") - 3) < 0.06f, "and down");
             CHECK (std::abs (p.get ("level_S")) < 0.01f && std::abs (p.get ("tune_K")) < 0.01f, "and nothing else moves"); turn (999); CHECK (std::abs (p.get ("tune_S") - 12) < 0.01f, "an octave at most");
-            grid->mouseDown (at (k.x, k.y, k, false)); grid->mouseDoubleClick (at (k.x, k.y, k, false)); grid->mouseUp (at (k.x, k.y, k, false)); CHECK (std::abs (p.get ("tune_S")) < 0.01f, "a double click puts it back"); run (p, 3);
+            grid->mouseDown (at (k.x, k.y, k, false)); grid->mouseDoubleClick (at (k.x, k.y, k, false)); grid->mouseUp (at (k.x, k.y, k, false)); CHECK (std::abs (p.get ("tune_S")) < 0.01f, "a double click puts it back");
+            auto click = [&] (float x) { grid->mouseDown (at (x, k.y, { x, k.y }, false)); grid->mouseUp (at (x, k.y, { x, k.y }, false)); };
+            click (89); CHECK (p.get ("solo_S") > 0.5f && p.get ("mute_S") < 0.5f, "the S button"); click (89); click (106); CHECK (p.get ("solo_S") < 0.5f && p.get ("mute_S") > 0.5f, "the M button"); click (106); CHECK (p.get ("mute_S") < 0.5f, "and off again"); run (p, 3);
         }
         auto shot = [&] (const char* name, float scale, int wait = 300) { juce::MessageManager::getInstance()->runDispatchLoopUntil (wait); auto f = dir.getChildFile (juce::String (name) + ".png"); f.deleteFile(); juce::FileOutputStream o (f); juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, scale), o); };
         for (auto& [id, v] : { std::pair<const char*, float> { "tune_K", -2 }, { "tune_S", 3 }, { "tune_T", -4.5f }, { "tune_C", 11.5f } }) p.set (id, v);
-        shot ("rock", 1.5f); p.loadStyle (2); p.loadKit ("The Barn"); p.startPlaying (CP::playPart); run (p, 1.53); shot ("shuffle-playing", 1.5f, 80);
+        shot ("rock", 1.5f); p.set ("solo_K", 1); p.set ("solo_S", 1); p.set ("mute_C", 1); shot ("solo", 1.5f); p.set ("solo_K", 0); p.set ("solo_S", 0); p.set ("mute_C", 0); p.loadStyle (2); p.loadKit ("The Barn"); p.startPlaying (CP::playPart); run (p, 1.53); shot ("shuffle-playing", 1.5f, 80);
         p.startPlaying (CP::playSong); run (p, 19); shot ("song-playing", 1.0f, 80); p.loadStyle (12); p.stopPlaying(); shot ("ballad", 1.0f);
         ed->setSize (728, 468); shot ("small", 1.0f);
     }

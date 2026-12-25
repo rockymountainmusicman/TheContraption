@@ -17,7 +17,7 @@ VST3 and Audio Unit instrument, and a standalone app (with ASIO on Windows). The
 | Load MIDI Patterns | 16 styles of seven parts: Intro, Verse, Chorus, Bridge, two Fills and an Ending. Or a folder of your own MIDI files |
 | The stage | Click a drum to hear it. Drop a sound file on a drum to use your own |
 | Cards | Click to hear, drag to the DAW, + adds the part to the song, right click for more. Drop a MIDI file on the window for a new card |
-| The grid | Click to add or remove hits, right click for louder or softer. Each drum has an on/off lamp, a level and a tuning dial: an octave up or down, drag with Shift for fine steps, double click for 0 |
+| The grid | Click to add or remove hits, right click for louder or softer. Each drum has solo and mute buttons (Ctrl click solo to hear one drum alone; solo a drum and bounce the track to get it as its own audio), a level and a tuning dial: an octave up or down, drag with Shift for fine steps, double click for 0 |
 | The song | Click a ticket for once, twice or four times, drag to move it, right click to take it out. A fill replaces the last bar before it |
 | Tempo, Swing, Feel, Energy | These change the notes, both what you hear and what you drag out. In a DAW the DAW sets the tempo |
 | Tune, Damp, Volume | These change the sound of the whole kit |

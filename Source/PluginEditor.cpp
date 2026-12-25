@@ -381,10 +381,16 @@ void Grid::paint (juce::Graphics& g)
     if (playStep >= 0) { g.setColour (light.withAlpha (0.65f)); g.fillRect (cell (playStep, 0).withHeight ((float) getHeight())); }
     for (int l = 0; l < numLanes; ++l)
     {
-        const float y = rowH() * (float) l; const bool off = p.get (id ("mute", l)) > 0.5f; const float gl = glow[(size_t) l];
+        const float y = rowH() * (float) l; const bool off = ! p.heard (l); const float gl = glow[(size_t) l];
         if (dropLane == l) { g.setColour (light.withAlpha (0.5f)); g.fillRect (0.0f, y, left - 4, rowH()); }
         const P c (11, y + rowH() * 0.5f); g.setColour (off ? ink : light.interpolatedWith (paper, gl)); g.fillEllipse (c.x - 6, c.y - 6, 12, 12); g.setColour (paper); g.drawEllipse (c.x - 6, c.y - 6, 12, 12, 1.3f);
-        g.setColour (paper.withAlpha (off ? 0.5f : 1.0f)); g.setFont (Fonts::of (fonts.label, 16.0f)); words (g, lanes[l].name, { nameX, y, levelX - nameX - 6, rowH() }, J::centredLeft);
+        g.setColour (paper.withAlpha (off ? 0.5f : 1.0f)); g.setFont (Fonts::of (fonts.label, 16.0f)); words (g, lanes[l].name, { nameX, y, soloX - nameX - 2, rowH() }, J::centredLeft);
+        for (const bool s : { true, false })
+        {
+            const R b (s ? soloX : muteX, c.y - 7.5f, 15, 15); const bool lit = p.get (id (s ? "solo" : "mute", l)) > 0.5f;
+            g.setColour (lit ? (s ? light : red) : buff.darker (0.15f)); g.fillRoundedRectangle (b, 2.5f); g.setColour (ink); g.drawRoundedRectangle (b, 2.5f, 1.3f);
+            g.setColour (lit && ! s ? paper : ink); g.setFont (Fonts::of (fonts.label, 13.0f)); words (g, s ? "S" : "M", b);
+        }
         const float v = p.apvts.getParameter (id ("level", l))->getValue(); const R track (levelX, c.y - 2, levelW, 4);
         g.setColour (ink); g.fillRoundedRectangle (track, 2); g.setColour (off ? buff.darker (0.4f) : brass); g.fillRoundedRectangle (track.withWidth (track.getWidth() * v), 2);
         const R thumb (track.getX() + track.getWidth() * v - 4, c.y - 7, 8, 14); g.setColour (paper); g.fillRoundedRectangle (thumb, 2); g.setColour (ink); g.drawRoundedRectangle (thumb, 2, 1.3f);
@@ -399,7 +405,7 @@ void Grid::paint (juce::Graphics& g)
     for (auto& h : q.hits)
     {
         if (h.step / q.steps != bar) continue;
-        const bool off = p.get (id ("mute", h.lane)) > 0.5f; const auto r = cell (h.step % q.steps, h.lane).reduced (3.5f, 2.5f).translated (h.late * cell (0, 0).getWidth(), 0);
+        const bool off = ! p.heard (h.lane); const auto r = cell (h.step % q.steps, h.lane).reduced (3.5f, 2.5f).translated (h.late * cell (0, 0).getWidth(), 0);
         const float tall = r.getHeight() * (0.25f + 0.75f * (float) h.vel / 127.0f); const auto b = r.withTop (r.getBottom() - tall);
         g.setColour ((h.lane == kick ? red : h.lane == snare || h.lane == sideStick ? ink : h.lane <= crash ? brass.darker (0.25f) : wine).withAlpha (off ? 0.25f : 1.0f)); g.fillRoundedRectangle (b, 2);
         g.setColour (ink.withAlpha (off ? 0.4f : 1.0f)); g.drawRoundedRectangle (b, 2, 1.2f);
@@ -410,7 +416,8 @@ void Grid::paint (juce::Graphics& g)
 juce::String Grid::getTooltip()
 {
     const auto m = getMouseXYRelative().toFloat(); const auto n = juce::String (lanes[laneAt (m.y)].name);
-    if (m.x < 24) return "Turn the " + n + " on or off";
+    if (buttonAt (m.x) == 1) return "Solo: hear only the " + n + ", with any others you solo. Ctrl click to solo this one alone";
+    if (buttonAt (m.x) == 2) return "Mute the " + n;
     if (m.x < levelX - 4) return "Click to hear the " + n + ". Drop a sound file here to use your own";
     if (m.x < tuneFrom) return n + " level: " + p.apvts.getParameter (id ("level", laneAt (m.y)))->getCurrentValueAsText() + " dB. Double click for 0";
     if (m.x < left) return n + " tuning: " + tuneWords (p.get (id ("tune", laneAt (m.y)))) + " semitones. Drag up or down, with Shift for fine steps. Double click for 0";
@@ -420,7 +427,12 @@ juce::String Grid::getTooltip()
 void Grid::mouseDown (const juce::MouseEvent& e)
 {
     const int l = laneAt (e.position.y); const float x = e.position.x;
-    if (x < 24) { p.set (id ("mute", l), p.get (id ("mute", l)) > 0.5f ? 0.0f : 1.0f); repaint(); return; }
+    if (const int b = buttonAt (x); b > 0)
+    {
+        const auto what = b == 1 ? "solo" : "mute";
+        if (b == 1 && (e.mods.isCommandDown() || e.mods.isAltDown())) for (int i = 0; i < numLanes; ++i) if (i != l) p.set (id (what, i), 0);
+        p.set (id (what, l), p.get (id (what, l)) > 0.5f ? 0.0f : 1.0f); repaint(); return;
+    }
     if (x < levelX - 4) { p.tap (l, 100); return; }
     if (x < left) { sliding = l; tuning = x >= tuneFrom; heldFrom = p.get (id ("tune", l)); held()->beginChangeGesture(); if (! tuning) mouseDrag (e); return; }
     const auto& q = p.getStyle().parts[(size_t) p.getPart()]; const int s = stepAt (x) + bar * q.steps, i = q.find (s, l);
@@ -459,7 +471,7 @@ void Grid::tick()
         if (follow && ! painting && s / q.steps != bar) { bar = s / q.steps; repaint(); }
         if (s / q.steps == bar) now = s % q.steps;
     }
-    float sum = 0; for (int l = 0; l < numLanes; ++l) sum += (p.get (id ("level", l)) + 53.7f * p.get (id ("tune", l))) * (1.0f + 0.013f * (float) l) + 100 * p.get (id ("mute", l)) * (float) (l + 1);
+    float sum = 0; for (int l = 0; l < numLanes; ++l) sum += (p.get (id ("level", l)) + 53.7f * p.get (id ("tune", l))) * (1.0f + 0.013f * (float) l) + (100 * p.get (id ("mute", l)) + 37.3f * p.get (id ("solo", l))) * (float) (l + 1);
     if (now != playStep || std::abs (sum - seen) > 0.01f) { playStep = now; seen = sum; repaint(); }
 }
 
@@ -733,7 +745,7 @@ void ContraptionEditor::paintBack (juce::Graphics& g)
     g.setColour (ink); g.fillRoundedRectangle (panel.translated (3, 4), 9); g.setColour (wine); g.fillRoundedRectangle (panel, 9);
     g.setColour (wineDark.withAlpha (0.55f)); for (int i = 0; i < 160; ++i) { const float x = panel.getX() + 6 + grain.nextFloat() * (panel.getWidth() - 100), y = panel.getY() + 6 + grain.nextFloat() * (panel.getHeight() - 12); cutLine (g, { x, y }, { x + 20 + grain.nextFloat() * 70, y }, 1.6f); }
     g.setColour (ink); g.drawRoundedRectangle (panel, 9, 3); g.setColour (paper.withAlpha (0.55f)); g.drawRoundedRectangle (panel.reduced (5), 6, 1);
-    g.setColour (paper.withAlpha (0.85f)); g.setFont (Fonts::of (fonts.label, 14.0f)); g.drawText ("Level", 132, 313, 54, 18, J::centred, false); g.drawText ("Tune", 192, 313, 40, 18, J::centredLeft, false);      // over the columns beside the grid
+    g.setColour (paper.withAlpha (0.85f)); g.setFont (Fonts::of (fonts.label, 14.0f)); g.drawText ("Level", 141, 313, 54, 18, J::centred, false); g.drawText ("Tune", 198, 313, 40, 18, J::centredLeft, false);      // over the columns beside the grid
 
     // the stage: a painted backdrop, footlights and a curtain
     const auto s = stage.getBounds().toFloat(); juce::Path frame; frame.addRoundedRectangle (s, 6);

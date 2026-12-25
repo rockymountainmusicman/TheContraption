@@ -70,6 +70,7 @@ public:
     enum Mode { stopped, playPart, playSong };
     void startPlaying (Mode);
     void stopPlaying() { mode.store (stopped); }
+    bool heard (int lane) const;                                        // not muted, and nothing else is soloed
     void tap (int lane, int vel) { taps[(size_t) lane].store (vel); }
     double tempo() const { return hostTempo.load() > 0 ? hostTempo.load() : (double) get ("tempo"); }
 
@@ -103,7 +104,7 @@ private:
     std::array<std::atomic<int>, tc::numLanes> taps {};
     double rate = 48000, beat = 0, seqBpm = 0; bool hostWasRunning = false; int sinceDaw = 1 << 30;
     juce::SmoothedValue<float> volume;
-    std::array<std::atomic<float>*, tc::numLanes> level {}, mute {}, pitch {};
+    std::array<std::atomic<float>*, tc::numLanes> level {}, mute {}, solo {}, pitch {}; std::array<bool, tc::numLanes> wasHeard {};
     std::atomic<float> *tune {}, *damp {}, *output {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ContraptionProcessor)
