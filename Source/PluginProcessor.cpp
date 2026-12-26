@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <BinaryData.h>
+#include "bookends/BookendsStrip.h"
 
 using APF = juce::AudioParameterFloat;
 using APB = juce::AudioParameterBool;
@@ -29,7 +30,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ContraptionProcessor::create
 }
 
 ContraptionProcessor::ContraptionProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)), apvts (*this, nullptr, "STATE", createLayout())
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)), apvts (*this, nullptr, "STATE", umberfield::Bookends::with (createLayout()))
 {
     for (int i = 0; i < numLanes; ++i)
     {
@@ -276,6 +277,7 @@ void ContraptionProcessor::startPlaying (Mode m)
 
 void ContraptionProcessor::prepareToPlay (double sampleRate, int)
 {
+    bookends.prepare (sampleRate);
     waitForSounds();                                                    // so that the first bar of a bounce is not silent
     const juce::SpinLock::ScopedLockType hold (lock);
     rate = sampleRate; voices.prepare (sampleRate);
@@ -299,6 +301,7 @@ void ContraptionProcessor::strike (int lane, int vel, int offset)
 
 void ContraptionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    const auto bookended = bookends.around (buffer);
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
     const int n = buffer.getNumSamples();
@@ -386,6 +389,7 @@ void ContraptionProcessor::getStateInformation (juce::MemoryBlock& dest)
 
 void ContraptionProcessor::setStateInformation (const void* data, int size)
 {
+    bookends.off();   // songs from before Bookends open without it
     const auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     auto t = juce::ValueTree::fromXml (*xml); const auto d = t.getChildWithName ("DRUMS");
@@ -411,5 +415,5 @@ void ContraptionProcessor::setStateInformation (const void* data, int size)
     refresh();
 }
 
-juce::AudioProcessorEditor* ContraptionProcessor::createEditor() { return new ContraptionEditor (*this); }
+juce::AudioProcessorEditor* ContraptionProcessor::createEditor() { return umberfield::withBookends (new ContraptionEditor (*this), apvts); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ContraptionProcessor(); }

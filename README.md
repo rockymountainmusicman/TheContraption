@@ -43,3 +43,10 @@ domain (CC0). `tools/make_kits.py` mixes them and synthesises The Machine. The p
 
 Every push builds the Windows, Mac and Linux installers on GitHub. Download them from the run under **Actions**. They are not signed, so Windows and
 macOS warn the first time.
+
+## Bookends
+
+The strip along the bottom puts the two amplifiers of Umberto's hand-built pedal around the whole plugin: a MOSFET booster with a
+fixed 5k resistor and a Fetzer Valve JFET stage after the instrument, with a volume knob ahead of the JFET. It is off by default and then a plain wire, so songs
+saved before it sound the same. **Volume** at 0 dB is as loud as without Bookends; higher is louder and warmer. Switched on, the
+two stages add about one sample of delay (0.02 ms), which is not reported to the host. Factory presets leave the strip as it is.

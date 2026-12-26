@@ -5,6 +5,7 @@
 #include "Groove.h"
 #include "Patterns.h"
 #include "Kit.h"
+#include "bookends/Bookends.h"
 
 class ContraptionProcessor : public juce::AudioProcessor, public juce::ChangeBroadcaster, private juce::AudioProcessorValueTreeState::Listener, private juce::AsyncUpdater
 {
@@ -33,6 +34,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    umberfield::Bookends bookends { *this, apvts, umberfield::Bookends::Place::behind };   // the pedal's booster and Fetzer Valve, after the instrument
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     float get (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }
     void set (const juce::String& id, float v);
